@@ -1,8 +1,10 @@
-<p>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://www.lobstack.ai/brand/lobstack-mark-light-128.png">
-    <img src="https://www.lobstack.ai/brand/lobstack-mark-128.png" alt="Lobstack" width="44">
-  </picture>
+<p align="center">
+  <a href="https://www.lobstack.ai/api-platform">
+    <picture>
+      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Lobstack-ai/lobstack-gateway/main/docs/banner-light.png">
+      <img src="https://raw.githubusercontent.com/Lobstack-ai/lobstack-gateway/main/docs/banner-dark.png" alt="Lobstack API client. Every AI call comes back with a receipt." width="900">
+    </picture>
+  </a>
 </p>
 
 # lobstack-gateway
@@ -10,16 +12,10 @@
 A typed client for the Lobstack API, and the published contract it speaks. On
 npm as `@lobstack-ai/gateway`.
 
-**The human layer for superintelligence.** The Lobstack API is the model layer
-under the Lobstack app, and you can call it from your own code.
+The Lobstack API is the model layer under the [Lobstack app](https://github.com/Lobstack-ai/app),
+where AI does the work and asks first. You can call it from your own code too.
 
-<p align="center">
-  <img src="docs/lobstack-api.jpg" alt="A receipt on every call. OpenAI-compatible, change one base URL. Beside it, the Lobstack Console request log showing the model asked for, the model that served it, and the cost of each call." width="800">
-</p>
-
-The Lobstack API is an OpenAI-compatible chat completions endpoint in front of
-four US model companies: Anthropic, OpenAI, Google and xAI. There is no
-Anthropic-compatible endpoint. It is served at
+It is an OpenAI-compatible chat completions endpoint in front of four model companies: Anthropic, OpenAI, Google and xAI. It is served at
 `https://www.lobstack.ai/api/gateway/v1`, which is where this package gets its
 name. What makes it worth a client library is not the routing — it is
 the **receipt**: every request comes back with what served it, what it cost, and
@@ -61,7 +57,7 @@ import { LobstackGateway, describeSavings, formatCostUsd } from "@lobstack-ai/ga
 const lobstack = new LobstackGateway(); // base URL and key have sane defaults
 
 const { text, usage, receipt } = await lobstack.streamChat(
-  // "auto" is Nex 1, the router: it scores the request and picks the tier.
+  // "auto" is the router: it scores the request and picks the tier.
   { model: "auto", messages: [{ role: "user", content: "Why did the deploy roll back?" }] },
   { onText: (delta) => process.stdout.write(delta) },
 );
@@ -89,7 +85,7 @@ const { completion, receipt } = await lobstack.chat({
 Also on the client: `models()`, `routePreview()` (public, unauthenticated, costs
 nothing), `usage()`, and `stream()` for the raw typed event stream.
 
-`models()` leads with `auto` — Nex 1 — carrying `tier: "router"` and a null
+`models()` leads with `auto`, the router, carrying `tier: "router"` and a null
 price. That null is not the unpriced case described below: a router's cost is
 whichever model it picks, so there is no figure to give until a request is
 scored. Everything after it is a concrete model with a concrete rate. The same
