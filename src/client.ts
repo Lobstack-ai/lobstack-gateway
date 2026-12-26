@@ -15,11 +15,15 @@ import {
 } from "./receipt.js";
 import { collectStream, streamEvents } from "./stream.js";
 import type {
+  AgentList,
+  AgentRecord,
   ChatCompletion,
   ChatRequest,
   GatewayErrorBody,
   GatewayModel,
   ModelList,
+  ReceiptPage,
+  RecordResult,
   RoutePreview,
   RoutePreviewRequest,
   StreamEvent,
@@ -103,6 +107,18 @@ export interface UsageQuery {
   groupBy?: UsageGroupBy;
   agentId?: string;
   keyId?: string;
+}
+
+export interface ReceiptsQuery {
+  range?: UsageRange;
+  kind?: ReceiptPage["kind"];
+  /** One agent id. Lists what that agent reported. */
+  agent?: string;
+  /** Only asks nobody has answered, from the last 24 hours. */
+  waiting?: boolean;
+  limit?: number;
+  /** `next_cursor` from the page before. */
+  before?: string;
 }
 
 /**
@@ -332,7 +348,48 @@ export class LobstackGateway {
     return (await response.json()) as UsageReport;
   }
 
+  /* ── Records ────────────────────────────────────────────────────────────── */
+
+  /**
+   * Report what an agent did: up to 100 facts a call, never contents.
+   *
+   * Never billed, and safe to retry with the same ids. Needs a key with
+   * `inference`, or `records:write` alone.
+   */
+  async record(records: AgentRecord[], options: RequestOptions = {}): Promise<RecordResult> {
+    const response = await this.#request("/records", {
+      method: "POST",
+      body: JSON.stringify({ records }),
+      options,
+      authenticated: true,
+    });
+    return (await response.json()) as RecordResult;
+  }
+
+  /** Every agent in the organization and what it did. Needs `usage:read`. */
+  async agents(query: { range?: UsageRange } = {}, options: RequestOptions = {}): Promise<AgentList> {
+    return this.#platform<AgentList>("agents", { range: query.range ?? "7d" }, options);
+  }
+
+  /** Calls, actions and payments in one list, newest first. Needs `usage:read`. */
+  async receipts(query: ReceiptsQuery = {}, options: RequestOptions = {}): Promise<ReceiptPage> {
+    const params: Record<string, string> = { range: query.range ?? "7d", kind: query.kind ?? "all" };
+    if (query.agent) params["agent"] = query.agent;
+    if (query.waiting) params["outcome"] = "waiting";
+    if (query.limit !== undefined) params["limit"] = String(query.limit);
+    if (query.before) params["before"] = query.before;
+    return this.#platform<ReceiptPage>("receipts", params, options);
+  }
+
   /* ── Plumbing ───────────────────────────────────────────────────────────── */
+
+  async #platform<T>(path: string, params: Record<string, string>, options: RequestOptions): Promise<T> {
+    const response = await this.#requestUrl(
+      `${joinUrl(this.platformBaseUrl, path)}?${new URLSearchParams(params).toString()}`,
+      { method: "GET", options, authenticated: true },
+    );
+    return (await response.json()) as T;
+  }
 
   #request(
     path: string,

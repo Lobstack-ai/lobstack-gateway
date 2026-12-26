@@ -85,6 +85,20 @@ const { completion, receipt } = await lobstack.chat({
 Also on the client: `models()`, `routePreview()` (public, unauthenticated, costs
 nothing), `usage()`, and `stream()` for the raw typed event stream.
 
+An agent that runs on its own plan or a local model, or that does more than call
+models, can report what it did:
+
+```ts
+await lobstack.record([
+  { id: "ledger-0412", kind: "action", action: "mail.send", outcome: "approved", agent: { id: "ledger", name: "Ledger" } },
+]);
+```
+
+A record holds facts, never contents, and is never billed. `agents()` lists every
+agent and what it did, and `receipts()` lists calls, actions and payments
+together. Reporting needs `inference` or `records:write`; reading needs
+`usage:read`.
+
 `models()` leads with `auto`, the router, carrying `tier: "router"` and a null
 price. That null is not the unpriced case described below: a router's cost is
 whichever model it picks, so there is no figure to give until a request is

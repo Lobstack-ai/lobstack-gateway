@@ -7,6 +7,7 @@ import test from "node:test";
 
 import {
   LobstackGateway,
+  collectStream,
   describeSavings,
   formatCostUsd,
   formatReceipt,
@@ -204,4 +205,19 @@ test("an error frame with no message names the Lobstack API, not the gateway", a
   } finally {
     await new Promise((done) => server.close(done));
   }
+});
+
+test("a keep-alive comment is ignored, even between the answer and its receipt", async () => {
+  const frame = (o) => `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: "m", ...o })}\n\n`;
+  const body = new Response(
+    ": keep-alive\n\n" +
+      frame({ choices: [{ index: 0, delta: { content: "Hi" }, finish_reason: null }] }) +
+      ": keep-alive\n\n" +
+      frame({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }) +
+      ": keep-alive\n\n" +
+      frame({ choices: [], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }) +
+      "data: [DONE]\n\n",
+  ).body;
+  const out = await collectStream(body);
+  assert.deepEqual([out.text, out.finishReason, out.usage.total_tokens], ["Hi", "stop", 2]);
 });
