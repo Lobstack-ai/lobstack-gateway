@@ -217,8 +217,18 @@ export interface RoutePreview {
 
 /* ── Usage ────────────────────────────────────────────────────────────────── */
 
-export type UsageRange = "7d" | "14d" | "30d" | "90d";
-export type UsageGroupBy = "day" | "model" | "key" | "agent";
+export type UsageRange = "month" | "1d" | "7d" | "14d" | "30d" | "90d" | "365d";
+export type UsageGroupBy =
+  | "day"
+  | "hour"
+  | "model"
+  | "key"
+  | "agent"
+  | "provider"
+  | "mode"
+  | "client"
+  | "app"
+  | "caller_agent";
 
 export interface UsageSummary {
   requests: number;
@@ -278,6 +288,112 @@ export interface UsageDisabled {
 }
 
 export type UsageReport = UsageEnabled | UsageDisabled;
+
+/* ── Records ──────────────────────────────────────────────────────────────── */
+
+export type RecordKind = "usage" | "action" | "payment" | "trade";
+/** `approved` and `declined` are a person's answer; `allowed` and `blocked` are a rule's. */
+export type RecordOutcome = "allowed" | "approved" | "declined" | "blocked" | "failed" | "waiting";
+
+/**
+ * What an agent did, as facts. There is no field for contents, and the API
+ * refuses a record that carries one this type does not name.
+ */
+export interface AgentRecord {
+  /** Your own id. Sending it again changes nothing, so a retry is safe. */
+  id: string;
+  kind: RecordKind;
+  outcome: RecordOutcome;
+  /** A short name such as `mail.send`. Required when `kind` is `action`. */
+  action?: string;
+  agent?: { id?: string; name?: string };
+  run_id?: string;
+  client?: string;
+  model?: string;
+  provider?: string;
+  input_tokens?: number;
+  output_tokens?: number;
+  cost_usd?: number;
+  /** Required for a payment or a trade, together with `currency`. */
+  amount?: number;
+  currency?: string;
+  basis?: "reported" | "estimated";
+  /** ISO 8601. Now when left out, and at most 90 days ago. */
+  at?: string;
+}
+
+export interface RecordResult {
+  recorded: number;
+  /** Waiting records this batch settled. */
+  answered: number;
+  duplicates: number;
+  request_id: string;
+}
+
+export interface DirectoryAgent {
+  id: string;
+  /** Null until the agent reports one. */
+  name: string | null;
+  app: string | null;
+  key_id: string | null;
+  measured: boolean;
+  calls: number;
+  /** Measured and billed. A floor when `unpriced_calls` is not zero. */
+  cost_usd: number;
+  unpriced_calls: number;
+  tokens: number;
+  runs: number;
+  actions: number;
+  payments: number;
+  approved: number;
+  refused: number;
+  failed: number;
+  waiting: number;
+  /** What the agent said it spent elsewhere. Never add it to `cost_usd`. */
+  reported_cost_usd: number | null;
+  last_at: string;
+}
+
+export interface AgentList {
+  /** False until the deployment has the records table. */
+  enabled: boolean;
+  range: UsageRange;
+  agents: DirectoryAgent[];
+}
+
+/** One row of the receipts list. Not the per-request `Receipt`. */
+export interface AgentReceipt {
+  id: string;
+  at: string;
+  kind: "call" | RecordKind;
+  /** Only `measured` is ever billed. */
+  basis: "measured" | "reported" | "estimated";
+  outcome: "ok" | RecordOutcome;
+  action: string | null;
+  agent_id: string | null;
+  agent_name: string | null;
+  app: string | null;
+  key_id: string | null;
+  client_tag: string | null;
+  run_id: string | null;
+  model: string | null;
+  tokens: number | null;
+  /** Null means unpriced, not free. */
+  cost_usd: number | null;
+  amount: number | null;
+  currency: string | null;
+  status_code: number | null;
+  error_class: string | null;
+}
+
+export interface ReceiptPage {
+  kind: "all" | "calls" | "actions" | "money";
+  range: UsageRange;
+  records_enabled: boolean;
+  receipts: AgentReceipt[];
+  /** Pass it back as `before`. Null on the last page. */
+  next_cursor: string | null;
+}
 
 /* ── Streaming ────────────────────────────────────────────────────────────── */
 

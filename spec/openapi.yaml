@@ -135,6 +135,8 @@ tags:
     description: What the Gateway serves, and what it would do with a prompt. Both public.
   - name: Usage
     description: Org-scoped spend, traces and latency. Not under the Gateway base URL.
+  - name: Records
+    description: What agents did, on any model or plan. Reported, never billed.
 
 paths:
   /chat/completions:
@@ -160,6 +162,15 @@ paths:
         were really generated. A client that retries automatically can therefore
         produce a second answer and a second charge; for expensive calls, read
         the trace by request id before retrying.
+
+        **The Gateway retries once for you.** When a provider is rate limiting,
+        overloaded or unreachable, and nothing has been sent yet, a call to
+        `auto` moves to another provider in the same tier; a call that named a
+        model is tried again on that model, except after a 429 or a timeout.
+        `x-lobstack-attempts: 2` says a second attempt was made.
+
+        **Hanging up ends the call, not the bill.** The provider is told to
+        stop, and the tokens it had already produced are metered.
       security:
         - bearerAuth: []
         - agentSecret: []
@@ -210,6 +221,7 @@ paths:
             x-lobstack-routed: { $ref: "#/components/headers/Routed" }
             x-lobstack-mode: { $ref: "#/components/headers/Mode" }
             x-lobstack-principal: { $ref: "#/components/headers/Principal" }
+            x-lobstack-attempts: { $ref: "#/components/headers/Attempts" }
             x-lobstack-dropped-params: { $ref: "#/components/headers/DroppedParams" }
             x-lobstack-savings-pct: { $ref: "#/components/headers/SavingsPct" }
             x-lobstack-cost-usd: { $ref: "#/components/headers/CostUsd" }
@@ -241,6 +253,10 @@ paths:
                   Each event is one `data:` line whose payload is a JSON object
                   of one of the shapes below, except the last event, which is the
                   literal `data: [DONE]`.
+
+                  A line starting with a colon is a comment, sent about every 15
+                  seconds while the model is quiet to keep the connection open.
+                  A client MUST ignore it.
 
                   A JSON object CAN be split across TCP reads, so a client MUST
                   buffer across reads rather than parsing each read on its own —
@@ -341,6 +357,131 @@ paths:
               schema: { $ref: "#/components/schemas/RoutePreview" }
         "400": { $ref: "#/components/responses/ValidationError" }
 
+  /records:
+    post:
+      operationId: createRecords
+      tags: [Records]
+      summary: Report what an agent did
+      description: |
+        For an agent whose work the Gateway cannot see: a call on its own plan
+        or a local model, an email it sent, a payment somebody approved.
+
+        **Facts, never contents.** A record with a field this schema does not
+        name is refused with a `400`, not trimmed, so a message's text cannot be
+        sent here by accident.
+
+        **Reported, never billed.** No record reaches a bill, a budget or a
+        client statement.
+
+        **Safe to retry.** `id` is the caller's own, and sending it again
+        changes nothing. The one exception is a record sent as `waiting`: the
+        same id with an answer settles it, once, and the first answer stands.
+
+        One bad record refuses the whole batch, and the message says which.
+
+        Needs `inference`, or `records:write` alone: a key that can report and
+        cannot spend.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [records]
+              properties:
+                records:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { $ref: "#/components/schemas/AgentRecord" }
+            example:
+              records:
+                - id: ledger-0412
+                  kind: action
+                  action: mail.send
+                  outcome: approved
+                  agent: { id: ledger, name: Ledger }
+      responses:
+        "200":
+          description: Saved. The three counts add up to the number of records sent.
+          headers:
+            x-lobstack-request-id: { $ref: "#/components/headers/RequestId" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecordResult" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/AuthError" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/NotConfigured" }
+
+  /agents:
+    servers:
+      - url: https://www.lobstack.ai/api/v1
+        description: A PLATFORM endpoint, like `/usage`.
+    get:
+      operationId: listAgents
+      tags: [Records]
+      summary: Every agent in the organization, and what it did
+      description: |
+        Lobstack's own agents, measured on the ledger, and any agent that
+        reports. Needs `usage:read`. `cost_usd` is measured and billed;
+        `reported_cost_usd` is what the agent said it spent elsewhere. A client
+        MUST NOT add the two.
+      parameters:
+        - { $ref: "#/components/parameters/Range" }
+      responses:
+        "200":
+          description: The agents. `enabled` is false until the deployment has the records table.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentList" }
+        "401": { $ref: "#/components/responses/PlatformFailure" }
+        "403": { $ref: "#/components/responses/PlatformFailure" }
+        "500": { $ref: "#/components/responses/PlatformFailure" }
+
+  /receipts:
+    servers:
+      - url: https://www.lobstack.ai/api/v1
+        description: A PLATFORM endpoint, like `/usage`.
+    get:
+      operationId: listReceipts
+      tags: [Records]
+      summary: Calls, actions and payments in one list, newest first
+      description: Needs `usage:read`. Every row says where its number came from in `basis`.
+      parameters:
+        - { $ref: "#/components/parameters/Range" }
+        - name: kind
+          in: query
+          schema: { type: string, enum: [all, calls, actions, money], default: all }
+        - name: agent
+          in: query
+          description: One agent id. Lists what that agent reported.
+          schema: { type: string }
+        - name: outcome
+          in: query
+          description: Only asks nobody has answered, from the last 24 hours.
+          schema: { type: string, enum: [waiting] }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: before
+          in: query
+          description: "`next_cursor` from the page before."
+          schema: { type: string }
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReceiptPage" }
+        "400": { $ref: "#/components/responses/PlatformFailure" }
+        "401": { $ref: "#/components/responses/PlatformFailure" }
+        "403": { $ref: "#/components/responses/PlatformFailure" }
+        "500": { $ref: "#/components/responses/PlatformFailure" }
+
   /usage:
     servers:
       - url: https://www.lobstack.ai/api/v1
@@ -363,20 +504,13 @@ paths:
         `summary.unpriced_requests` is non-zero. `truncated: true` means the row
         cap bound and the sums are a floor for that reason instead.
       parameters:
-        - name: range
-          in: query
-          required: false
-          schema:
-            type: string
-            enum: ["7d", "14d", "30d", "90d"]
-            default: "7d"
-          description: An unrecognised value falls back to `7d` rather than erroring.
+        - { $ref: "#/components/parameters/Range" }
         - name: group_by
           in: query
           required: false
           schema:
             type: string
-            enum: [day, model, key, agent]
+            enum: [day, hour, model, key, agent, provider, mode, client, app, caller_agent]
             default: day
         - name: agent_id
           in: query
@@ -420,6 +554,19 @@ paths:
               schema: { $ref: "#/components/schemas/PlatformError" }
 
 components:
+  parameters:
+    Range:
+      name: range
+      in: query
+      required: false
+      description: |
+        `month` is the UTC calendar month to date; the rest roll back from now.
+        An unrecognised value falls back to `7d` rather than erroring.
+      schema:
+        type: string
+        enum: [month, "1d", "7d", "14d", "30d", "90d", "365d"]
+        default: "7d"
+
   securitySchemes:
     bearerAuth:
       type: http
@@ -433,7 +580,8 @@ components:
         shown once, at minting, and is never recoverable.
 
         Scopes are fixed at mint time. `inference` is required for
-        `POST /chat/completions`; `usage:read` for `GET /api/v1/usage`. A key
+        `POST /chat/completions`; `usage:read` for the `/api/v1` reads;
+        `records:write` or `inference` for `POST /records`. A key
         without the required scope is a `403` naming the missing scope.
 
         Two legacy credentials are also accepted on `/chat/completions`: a
@@ -483,6 +631,10 @@ components:
     Mode:
       description: Whose provider key paid for the tokens. `byok` traffic is never marked up.
       schema: { type: string, enum: [managed, byok] }
+    Attempts:
+      description: Present when more than one attempt was made. Both are on the trace.
+      schema: { type: integer, minimum: 2 }
+      example: 2
     Principal:
       description: Which credential authenticated the call.
       schema: { type: string, enum: [api_key, gateway_token, agent_secret] }
@@ -736,6 +888,120 @@ components:
             Free-form grouping key, recorded on the ledger row so a multi-turn
             conversation can be costed as one thing. Not sent to the provider.
 
+    AgentRecord:
+      type: object
+      additionalProperties: false
+      required: [id, kind, outcome]
+      properties:
+        id: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", description: Your own id. Sending it again changes nothing. }
+        kind: { type: string, enum: [usage, action, payment, trade] }
+        outcome:
+          type: string
+          enum: [allowed, approved, declined, blocked, failed, waiting]
+          description: "`approved` and `declined` are a person's answer; `allowed` and `blocked` are a rule's."
+        action:
+          type: string
+          pattern: "^[a-z][a-z0-9_-]{0,31}(\\.[a-z0-9_-]{1,32}){0,3}$"
+          description: A short name such as `mail.send`. Required when `kind` is `action`.
+        agent:
+          type: object
+          additionalProperties: false
+          properties:
+            id: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" }
+            name: { type: string, minLength: 1, maxLength: 80 }
+        run_id: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" }
+        client: { type: string, description: The client it was for. A key issued for one client always reports for that client. }
+        model: { type: string }
+        provider: { type: string }
+        input_tokens: { type: integer, minimum: 0 }
+        output_tokens: { type: integer, minimum: 0 }
+        cost_usd: { type: number, minimum: 0, maximum: 100000 }
+        amount: { type: number, minimum: 0, description: Required for a payment or a trade. Goes with `currency`. }
+        currency: { type: string, pattern: "^[A-Z0-9]{2,12}$" }
+        basis: { type: string, enum: [reported, estimated], default: reported }
+        at: { type: string, format: date-time, description: Now when left out. At most 90 days ago. }
+
+    RecordResult:
+      type: object
+      required: [recorded, answered, duplicates, request_id]
+      properties:
+        recorded: { type: integer, minimum: 0 }
+        answered: { type: integer, minimum: 0, description: Waiting records this batch settled. }
+        duplicates: { type: integer, minimum: 0 }
+        request_id: { type: string }
+
+    DirectoryAgent:
+      type: object
+      required: [id, name, measured, calls, cost_usd, actions, waiting, reported_cost_usd, last_at]
+      properties:
+        id: { type: string }
+        name: { type: ["string", "null"], description: Null until the agent reports one. }
+        app: { type: ["string", "null"] }
+        key_id: { type: ["string", "null"] }
+        measured: { type: boolean }
+        calls: { type: integer }
+        cost_usd: { type: number, description: A floor when `unpriced_calls` is not zero. }
+        unpriced_calls: { type: integer }
+        tokens: { type: integer }
+        runs: { type: integer }
+        actions: { type: integer }
+        payments: { type: integer }
+        approved: { type: integer }
+        refused: { type: integer }
+        failed: { type: integer }
+        waiting: { type: integer }
+        reported_cost_usd: { type: ["number", "null"] }
+        last_at: { type: string }
+
+    AgentList:
+      type: object
+      required: [enabled, range, agents]
+      properties:
+        enabled: { type: boolean }
+        range: { type: string }
+        agents:
+          type: array
+          items: { $ref: "#/components/schemas/DirectoryAgent" }
+
+    AgentReceipt:
+      type: object
+      required: [id, at, kind, basis, outcome, cost_usd, amount, currency]
+      properties:
+        id: { type: string }
+        at: { type: string }
+        kind: { type: string, enum: [call, usage, action, payment, trade] }
+        basis:
+          type: string
+          enum: [measured, reported, estimated]
+          description: Only `measured` is ever billed.
+        outcome: { type: string, enum: [ok, allowed, approved, declined, blocked, failed, waiting] }
+        action: { type: ["string", "null"] }
+        agent_id: { type: ["string", "null"] }
+        agent_name: { type: ["string", "null"] }
+        app: { type: ["string", "null"] }
+        key_id: { type: ["string", "null"] }
+        client_tag: { type: ["string", "null"] }
+        run_id: { type: ["string", "null"] }
+        model: { type: ["string", "null"] }
+        tokens: { type: ["integer", "null"] }
+        cost_usd: { type: ["number", "null"], description: "Null means unpriced, not free." }
+        amount: { type: ["number", "null"] }
+        currency: { type: ["string", "null"] }
+        status_code: { type: ["integer", "null"] }
+        error_class: { type: ["string", "null"] }
+
+    ReceiptPage:
+      type: object
+      required: [kind, range, records_enabled, receipts, next_cursor]
+      properties:
+        kind: { type: string }
+        range: { type: string }
+        records_enabled: { type: boolean, description: False until the deployment has the records table. Calls are still listed. }
+        receipts:
+          type: array
+          items: { $ref: "#/components/schemas/AgentReceipt" }
+        next_cursor: { type: ["string", "null"], description: "Null on the last page." }
+
     Usage:
       type: object
       required: [prompt_tokens, completion_tokens, total_tokens]
@@ -761,7 +1027,7 @@ components:
               items: { $ref: "#/components/schemas/ToolCall" }
         finish_reason:
           type: string
-          description: "`stop`, `tool_calls`, `length`, or whatever the provider reported."
+          description: "OpenAI's words whichever provider served it: `stop`, `tool_calls`, `length` or `content_filter`."
 
     ChatCompletion:
       type: object
@@ -906,6 +1172,9 @@ components:
             code:
               type: integer
               description: Repeats the HTTP status.
+            error_code:
+              type: string
+              description: The exact reason, when there is one, e.g. `UPSTREAM_TIMEOUT` or `RECORD_INVALID`.
             request_id:
               type: string
               description: The trace row id, also in `x-lobstack-request-id`.
@@ -1132,6 +1401,11 @@ components:
             truncated: { type: boolean, const: false }
 
   responses:
+    PlatformFailure:
+      description: The request was refused or could not be read. The body is the platform shape, not the Gateway's.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/PlatformError" }
     ValidationError:
       description: |
         The request was malformed and will fail identically until it changes.

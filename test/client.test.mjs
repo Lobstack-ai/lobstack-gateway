@@ -327,3 +327,25 @@ test("SDK_VERSION, sent in x-lobstack-client, matches package.json", async () =>
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(SDK_VERSION, pkg.version);
 });
+
+test("records go to the Gateway; agents and receipts are read from the platform root", async () => {
+  const gateway = await startFakeGateway();
+  try {
+    const { client } = clientFor(gateway);
+    const sent = await client.record([{ id: "r1", kind: "action", action: "mail.send", outcome: "approved", agent: { id: "ledger", name: "Ledger" } }]);
+    assert.deepEqual([sent.recorded, sent.duplicates], [1, 0]);
+
+    // An email's text is refused, and nothing is retried behind the caller's back.
+    await assert.rejects(
+      client.record([{ id: "r2", kind: "action", action: "mail.send", outcome: "approved", body: "Dear" }]),
+      (e) => e instanceof LobstackError && e.status === 400 && !e.retryable && /unknown field "body"/.test(e.message),
+    );
+
+    assert.deepEqual((await client.agents({ range: "month" })).q, { range: "month" });
+    assert.deepEqual((await client.receipts({ waiting: true, agent: "ledger", limit: 5, before: "a_b" })).q, {
+      range: "7d", kind: "all", agent: "ledger", outcome: "waiting", limit: "5", before: "a_b",
+    });
+  } finally {
+    await gateway.close();
+  }
+});

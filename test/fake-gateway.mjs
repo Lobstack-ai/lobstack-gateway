@@ -288,6 +288,22 @@ export function startFakeGateway(options = {}) {
       return;
     }
 
+    if (url.pathname.endsWith("/api/v1/agents") || url.pathname.endsWith("/api/v1/receipts")) {
+      const q = Object.fromEntries(url.searchParams);
+      json(res, 200, url.pathname.endsWith("agents") ? { enabled: true, range: q.range, agents: [], q } : { kind: q.kind, range: q.range, records_enabled: true, receipts: [], next_cursor: null, q });
+      return;
+    }
+
+    if (url.pathname.endsWith("/gateway/v1/records") && req.method === "POST") {
+      let raw = "";
+      for await (const part of req) raw += part;
+      const { records } = JSON.parse(raw);
+      const bad = records.findIndex((r) => "body" in r);
+      if (bad >= 0) json(res, 400, { error: { message: `records[${bad}]: unknown field "body"`, type: "validation", code: 400, error_code: "RECORD_INVALID" } });
+      else json(res, 200, { recorded: records.length, answered: 0, duplicates: 0, request_id: "req_test_0002" });
+      return;
+    }
+
     if (!url.pathname.endsWith("/chat/completions")) {
       json(res, 404, { error: { message: `no route for ${url.pathname}`, type: "validation", code: 404 } });
       return;
