@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://www.lobstack.ai/api-platform">
+  <a href="https://www.lobstack.ai/api">
     <picture>
       <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Lobstack-ai/lobstack-gateway/main/docs/banner-light.png">
       <img src="https://raw.githubusercontent.com/Lobstack-ai/lobstack-gateway/main/docs/banner-dark.png" alt="Lobstack API client. Every AI call comes back with a receipt." width="900">
@@ -12,7 +12,7 @@
 A typed client for the Lobstack API, and the published contract it speaks. On
 npm as `@lobstack-ai/gateway`.
 
-The Lobstack API is the model layer under the [Lobstack app](https://github.com/Lobstack-ai/app),
+The Lobstack API is the model layer under [LobstackOS](https://github.com/Lobstack-ai/app),
 where AI does the work and asks first. You can call it from your own code too.
 
 It is an OpenAI-compatible chat completions endpoint in front of four model companies: Anthropic, OpenAI, Google and xAI. It is served at
@@ -48,8 +48,8 @@ npm install @lobstack-ai/gateway
 export LOBSTACK_API_KEY=lsk_live_…   # mint one in the Console; needs the `inference` scope
 ```
 
-No key yet? [lobstack.ai/start](https://www.lobstack.ai/start). A new, verified
-account gets $5 of credit for 30 days, with no card and no monthly plan needed.
+No key yet? [lobstack.ai/start](https://www.lobstack.ai/start). API calls
+come with the Team plan.
 
 ```ts
 import { LobstackGateway, describeSavings, formatCostUsd } from "@lobstack-ai/gateway";
@@ -238,7 +238,7 @@ of whichever meter is being exercised.
 
 ## Related
 
-- The Lobstack API: <https://www.lobstack.ai/api-platform>, and its
+- The Lobstack API: <https://www.lobstack.ai/api>, and its
   documentation: <https://www.lobstack.ai/docs/gateway>
 - The API is OpenAI-compatible, so the official OpenAI SDKs work against it
   by changing the base URL and the key. That path is supported and documented;
@@ -256,4 +256,4 @@ MIT
 
 - [lobstack.ai](https://www.lobstack.ai)
 - [API docs](https://www.lobstack.ai/docs/gateway) · [Docs](https://www.lobstack.ai/docs) · [Models](https://www.lobstack.ai/models)
-- [Download the Lobstack app](https://www.lobstack.ai/download)
+- [Download LobstackOS](https://www.lobstack.ai/download)
