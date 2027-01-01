@@ -13,7 +13,7 @@ A typed client for the Lobstack API, and the published contract it speaks. On
 npm as `@lobstack-ai/gateway`.
 
 The Lobstack API is the model layer under [LobstackOS](https://github.com/Lobstack-ai/app),
-where AI does the work and asks first. You can call it from your own code too.
+the computer where AI does the work. You can call it from your own code too.
 
 It is an OpenAI-compatible chat completions endpoint in front of four model companies: Anthropic, OpenAI, Google and xAI. It is served at
 `https://www.lobstack.ai/api/gateway/v1`, which is where this package gets its
